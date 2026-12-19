@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#8ed8f7">
+    <title>WISH — твои желания</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main>
+        <header class="topbar" aria-label="WISH">
+            <a class="brand" href="#" aria-label="WISH">
+                <img class="brand-icon" src="images/wish-icon.png" alt="">
+                <span>WISH</span>
+            </a>
+        </header>
+
+        <!-- Авторизация -->
+        <section class="screen active auth-screen" id="authScreen">
+            <div class="page-heading">
+                <p class="eyebrow">YOUR LITTLE WISH SPACE</p>
+                <h1 id="authTitle">Вход</h1>
+                <p class="description" id="authDescription">Войди в свой аккаунт</p>
+            </div>
+
+            <form id="authForm" class="glass-panel form-panel">
+                <label for="authEmail">Электронная почта</label>
+                <input type="email" id="authEmail" placeholder="example@mail.com" required>
+
+                <label for="authPassword">Пароль</label>
+                <input type="password" id="authPassword" placeholder="Минимум 6 символов" minlength="6" required>
+
+                <button type="submit" id="authSubmitBtn" class="primary-btn">Войти</button>
+            </form>
+
+            <p id="authMessage" class="form-message" aria-live="polite"></p>
+            <button type="button" id="switchAuthBtn" class="text-btn">Нет аккаунта? Зарегистрироваться</button>
+        </section>
+
+        <!-- Все вишлисты -->
+        <section class="screen collection-screen" id="wishlistsScreen">
+            <div class="page-heading">
+                <p class="eyebrow">YOUR COLLECTION</p>
+                <h1>Мои <span>вишлисты</span></h1>
+                <p class="description">Все твои желания собраны в одном месте.</p>
+            </div>
+
+            <div id="wishlistsContainer" class="monitor-grid"></div>
+
+            <div class="page-actions">
+                <button id="newWishlistBtn" class="primary-btn">＋ Создать вишлист</button>
+                <button type="button" id="logoutBtn" class="secondary-btn">Выйти из аккаунта</button>
+            </div>
+        </section>
+
+        <!-- Создание и редактирование вишлиста -->
+        <section class="screen form-screen" id="form">
+            <div class="page-heading">
+                <p class="eyebrow">MAKE IT YOURS</p>
+                <h1 id="wishlistFormTitle">Создать вишлист</h1>
+                <p class="description">Расскажи о своих желаниях</p>
+            </div>
+
+            <form id="wishlistForm" class="glass-panel form-panel">
+                <label for="wishlistName">Название вишлиста</label>
+                <input type="text" id="wishlistName" placeholder="Например, на день рождения" required>
+
+                <label for="holiday">Праздник</label>
+                <select id="holiday" required>
+                    <option value="" disabled selected>Выбери праздник</option>
+                    <option value="birthday">День рождения</option>
+                    <option value="new-year">Новый год</option>
+                    <option value="other">Другое</option>
+                </select>
+
+                <label for="comment">Комментарий <span class="optional">необязательно</span></label>
+                <textarea id="comment" placeholder="Опиши вишлист или добавь описание" rows="4"></textarea>
+
+                <div class="form-actions">
+                    <button type="submit" class="primary-btn">Сохранить вишлист</button>
+                    <button type="button" id="cancelWishlistBtn" class="secondary-btn">Отмена</button>
+                </div>
+            </form>
+        </section>
+
+        <!-- Отдельный вишлист -->
+        <section class="screen wishlist-screen" id="wishlistScreen">
+            <div class="wishlist-toolbar">
+                <button type="button" id="backToWishlistsBtn" class="secondary-btn">← Все вишлисты</button>
+                <button type="button" id="shareWishlistBtn" class="secondary-btn" hidden>Скопировать ссылку на вишлист</button>
+            </div>
+
+            <div class="page-heading wishlist-heading">
+                <p class="eyebrow">MY WISHLIST</p>
+                <h1 id="wishlistTitle">Мой вишлист</h1>
+                <p id="wishlistDescription" class="description"></p>
+                <p id="publicWishlistMessage" class="public-message" hidden>Это публичный вишлист. Его можно просматривать, но нельзя редактировать.</p>
+            </div>
+
+            <div id="wishesContainer" class="wishes-grid"></div>
+
+            <form id="wishForm" class="glass-panel form-panel wish-form" hidden>
+                <h2 class="form-heading">Желание</h2>
+
+                <label for="wishName">Название желания</label>
+                <input type="text" id="wishName" placeholder="Например, наушники" required>
+
+                <label for="wishDescription">Описание <span class="optional">необязательно</span></label>
+                <textarea id="wishDescription" placeholder="Расскажи подробнее" rows="3"></textarea>
+
+                <label for="wishLink">Ссылка на товар <span class="optional">необязательно</span></label>
+                <input type="url" id="wishLink" placeholder="https://...">
+
+                <label for="wishImage">Фотография <span class="optional">необязательно</span></label>
+                <input type="file" id="wishImage" accept="image/*">
+
+                <div class="form-actions">
+                    <button type="submit" class="primary-btn">Сохранить желание</button>
+                    <button type="button" id="cancelWishBtn" class="secondary-btn">Отмена</button>
+                </div>
+            </form>
+
+            <button type="button" id="addWishBtn" class="primary-btn add-wish-btn">＋ Добавить желание</button>
+        </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="script.js"></script>
+</body>
+</html>
