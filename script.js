@@ -69,6 +69,143 @@ let publicWishlistMode = false;
 
 
 // =====================================
+// ОПТИМИЗАЦИЯ И ЗАГРУЗКА ФОТОГРАФИЙ
+// =====================================
+
+const IMAGE_BUCKET = "wish-images";
+const MAX_IMAGE_SIDE = 1400;
+const IMAGE_QUALITY = 0.82;
+
+// Уменьшаем фото на устройстве до отправки в Supabase.
+// GIF оставляем без изменений, чтобы не терять анимацию.
+async function prepareImageForUpload(file) {
+    if (!file || !file.type.startsWith("image/")) {
+        throw new Error("Пожалуйста, выбери файл изображения.");
+    }
+
+    if (file.type === "image/gif" || file.type === "image/svg+xml") {
+        return file;
+    }
+
+    let image;
+    let objectUrl;
+
+    try {
+        if ("createImageBitmap" in window) {
+            image = await createImageBitmap(file);
+        } else {
+            objectUrl = URL.createObjectURL(file);
+            image = await new Promise(function(resolve, reject) {
+                const img = new Image();
+                img.onload = function() {
+                    resolve(img);
+                };
+                img.onerror = function() {
+                    reject(new Error("Не удалось открыть изображение."));
+                };
+                img.src = objectUrl;
+            });
+        }
+
+        const scale = Math.min(
+            1,
+            MAX_IMAGE_SIDE / Math.max(image.width, image.height)
+        );
+
+        const width = Math.max(1, Math.round(image.width * scale));
+        const height = Math.max(1, Math.round(image.height * scale));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+
+        const context = canvas.getContext("2d");
+
+        if (!context) {
+            throw new Error("Браузер не смог обработать изображение.");
+        }
+
+        context.drawImage(image, 0, 0, width, height);
+
+        const blob = await new Promise(function(resolve, reject) {
+            canvas.toBlob(function(result) {
+                if (result) {
+                    resolve(result);
+                } else {
+                    reject(new Error("Не удалось сжать изображение."));
+                }
+            }, "image/webp", IMAGE_QUALITY);
+        });
+
+        // Если браузер не поддерживает WebP, используем JPEG.
+        if (blob.type === "image/webp") {
+            return blob;
+        }
+
+        const jpegBlob = await new Promise(function(resolve, reject) {
+            canvas.toBlob(function(result) {
+                if (result) {
+                    resolve(result);
+                } else {
+                    reject(new Error("Не удалось подготовить изображение."));
+                }
+            }, "image/jpeg", IMAGE_QUALITY);
+        });
+
+        return jpegBlob;
+
+    } finally {
+        if (image && typeof image.close === "function") {
+            image.close();
+        }
+
+        if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+        }
+    }
+}
+
+
+// Загружаем обработанное изображение в Supabase Storage.
+async function uploadWishImage(file) {
+    const optimizedFile = await prepareImageForUpload(file);
+
+    const extension = optimizedFile.type === "image/webp"
+        ? "webp"
+        : optimizedFile.type === "image/jpeg"
+            ? "jpg"
+            : (file.name.split(".").pop() || "img")
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, "");
+
+    const fileName = crypto.randomUUID() + "." + extension;
+    const filePath = currentUser.id + "/" + fileName;
+
+    const { error: uploadError } = await supabaseClient
+        .storage
+        .from(IMAGE_BUCKET)
+        .upload(filePath, optimizedFile, {
+            cacheControl: "31536000",
+            contentType: optimizedFile.type || file.type,
+            upsert: false
+        });
+
+    if (uploadError) {
+        throw new Error(
+            "Не удалось загрузить фотографию: " + uploadError.message
+        );
+    }
+
+    const { data } = supabaseClient
+        .storage
+        .from(IMAGE_BUCKET)
+        .getPublicUrl(filePath);
+
+    return data.publicUrl;
+}
+
+
+// =====================================
 // 4. ПЕРЕКЛЮЧЕНИЕ ЭКРАНОВ
 // =====================================
 
@@ -115,9 +252,15 @@ authForm.addEventListener("submit", async function(event) {
     let result;
 
     if (isRegisterMode) {
-        result = await supabaseClient.auth.signUp({ email, password });
+        result = await supabaseClient.auth.signUp({
+            email,
+            password
+        });
     } else {
-        result = await supabaseClient.auth.signInWithPassword({ email, password });
+        result = await supabaseClient.auth.signInWithPassword({
+            email,
+            password
+        });
     }
 
     if (result.error) {
@@ -129,10 +272,12 @@ authForm.addEventListener("submit", async function(event) {
         currentUser = result.data.session.user;
         authMessage.textContent = "";
         publicWishlistMode = false;
+
         await loadWishlists();
         showScreen(wishlistsScreen);
     } else {
-        authMessage.textContent = "Регистрация прошла. Если требуется, проверь почту.";
+        authMessage.textContent =
+            "Регистрация прошла. Если требуется, проверь почту.";
     }
 });
 
@@ -153,6 +298,7 @@ logoutBtn.addEventListener("click", async function() {
     wishlists = [];
     currentWishlistId = null;
     publicWishlistMode = false;
+
     authForm.reset();
     showScreen(authScreen);
 });
@@ -190,6 +336,7 @@ async function loadWishlists() {
     }
 
     wishlists = data || [];
+
     wishlists.forEach(function(wishlist) {
         wishlist.wishes = wishlist.wishes || [];
     });
@@ -229,6 +376,7 @@ function renderWishlists() {
         openBtn.type = "button";
         openBtn.className = "open-monitor-btn";
         openBtn.textContent = "Открыть";
+
         openBtn.addEventListener("click", function() {
             publicWishlistMode = false;
             openWishlist(wishlist.id);
@@ -237,6 +385,7 @@ function renderWishlists() {
         const editBtn = document.createElement("button");
         editBtn.type = "button";
         editBtn.textContent = "Редактировать";
+
         editBtn.addEventListener("click", function() {
             editWishlist(wishlist.id);
         });
@@ -245,6 +394,7 @@ function renderWishlists() {
         deleteBtn.type = "button";
         deleteBtn.className = "delete-monitor-btn";
         deleteBtn.textContent = "Удалить";
+
         deleteBtn.addEventListener("click", function() {
             deleteWishlist(wishlist.id);
         });
@@ -254,6 +404,7 @@ function renderWishlists() {
 
         const neck = document.createElement("div");
         neck.className = "monitor-neck";
+
         const base = document.createElement("div");
         base.className = "monitor-base";
 
@@ -299,12 +450,17 @@ wishlistForm.addEventListener("submit", async function(event) {
 
         editingWishlistId = null;
         wishlistForm.reset();
+
         await loadWishlists();
         showScreen(wishlistsScreen);
+
     } else {
         const { data, error } = await supabaseClient
             .from("wishlists")
-            .insert({ ...wishlistData, owner_id: currentUser.id })
+            .insert({
+                ...wishlistData,
+                owner_id: currentUser.id
+            })
             .select()
             .single();
 
@@ -314,6 +470,7 @@ wishlistForm.addEventListener("submit", async function(event) {
         }
 
         wishlistForm.reset();
+
         await loadWishlists();
         publicWishlistMode = false;
         openWishlist(data.id);
@@ -336,6 +493,7 @@ function editWishlist(id) {
     wishlistName.value = wishlist.name;
     holiday.value = wishlist.holiday;
     comment.value = wishlist.comment || "";
+
     wishlistFormTitle.textContent = "Редактировать вишлист";
     showScreen(formScreen);
 }
@@ -352,7 +510,11 @@ async function deleteWishlist(id) {
 
     if (!wishlist) return;
 
-    const confirmed = confirm('Удалить вишлист "' + wishlist.name + '" и все желания внутри него?');
+    const confirmed = confirm(
+        'Удалить вишлист "' + wishlist.name +
+        '" и все желания внутри него?'
+    );
+
     if (!confirmed) return;
 
     const { error } = await supabaseClient
@@ -425,9 +587,11 @@ function getCurrentWishlist() {
 
 function renderCurrentWishes() {
     const wishlist = getCurrentWishlist();
+
     if (!wishlist) return;
 
     wishesContainer.innerHTML = "";
+
     wishlist.wishes.forEach(function(wish) {
         renderWish(wish);
     });
@@ -460,6 +624,8 @@ function renderWish(wish) {
         const image = document.createElement("img");
         image.src = wish.image_url;
         image.alt = wish.name;
+        image.loading = "lazy";
+        image.decoding = "async";
         wishCard.append(image);
     }
 
@@ -468,20 +634,26 @@ function renderWish(wish) {
         editBtn.type = "button";
         editBtn.className = "secondary-btn";
         editBtn.textContent = "Редактировать";
+
         editBtn.addEventListener("click", function() {
             editingWishId = wish.id;
             wishName.value = wish.name;
             wishDescription.value = wish.description || "";
             wishLink.value = wish.link || "";
             wishImage.value = "";
+
             wishForm.hidden = false;
-            wishForm.scrollIntoView({ behavior: "smooth", block: "center" });
+            wishForm.scrollIntoView({
+                behavior: "smooth",
+                block: "center"
+            });
         });
 
         const deleteBtn = document.createElement("button");
         deleteBtn.type = "button";
         deleteBtn.className = "secondary-btn";
         deleteBtn.textContent = "Удалить";
+
         deleteBtn.addEventListener("click", function() {
             deleteWish(wish.id);
         });
@@ -505,8 +677,14 @@ addWishBtn.addEventListener("click", function() {
     wishForm.hidden = false;
 
     requestAnimationFrame(function() {
-        wishForm.scrollIntoView({ behavior: "smooth", block: "center" });
-        wishName.focus({ preventScroll: true });
+        wishForm.scrollIntoView({
+            behavior: "smooth",
+            block: "center"
+        });
+
+        wishName.focus({
+            preventScroll: true
+        });
     });
 });
 
@@ -532,64 +710,101 @@ wishForm.addEventListener("submit", async function(event) {
     if (publicWishlistMode) return;
 
     const wishlist = getCurrentWishlist();
+
     if (!wishlist) return;
 
-    const file = wishImage.files[0];
-    let imageData = null;
+    const submitButton = wishForm.querySelector('[type="submit"]');
+    const originalButtonText = submitButton
+        ? submitButton.textContent
+        : "";
 
-    if (file) {
-        imageData = await new Promise(function(resolve, reject) {
-            const reader = new FileReader();
-            reader.onload = function() { resolve(reader.result); };
-            reader.onerror = function() { reject(new Error("Не удалось прочитать изображение")); };
-            reader.readAsDataURL(file);
-        }).catch(function(error) {
-            alert(error.message);
-            return null;
-        });
-
-        if (!imageData) return;
-    } else if (editingWishId) {
-        const existingWish = wishlist.wishes.find(function(item) {
-            return item.id === editingWishId;
-        });
-        imageData = existingWish ? existingWish.image_url : null;
+    if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = "Сохраняем...";
     }
 
-    const wishData = {
-        name: wishName.value.trim(),
-        description: wishDescription.value.trim(),
-        link: wishLink.value.trim(),
-        image_url: imageData
-    };
+    try {
+        const file = wishImage.files[0];
+        let imageUrl = null;
 
-    let error;
+        // Если выбрано новое фото — загружаем его в Storage.
+        if (file) {
+            imageUrl = await uploadWishImage(file);
 
-    if (editingWishId) {
-        const result = await supabaseClient
-            .from("wishes")
-            .update(wishData)
-            .eq("id", editingWishId)
-            .eq("wishlist_id", wishlist.id);
-        error = result.error;
-    } else {
-        const result = await supabaseClient
-            .from("wishes")
-            .insert({ ...wishData, wishlist_id: wishlist.id });
-        error = result.error;
+        // Если фото не выбрано при редактировании,
+        // оставляем прежнее изображение.
+        } else if (editingWishId) {
+            const existingWish = wishlist.wishes.find(function(item) {
+                return item.id === editingWishId;
+            });
+
+            imageUrl = existingWish
+                ? existingWish.image_url
+                : null;
+        }
+
+        const wishData = {
+            name: wishName.value.trim(),
+            description: wishDescription.value.trim(),
+            link: wishLink.value.trim(),
+            image_url: imageUrl
+        };
+
+        let saveError;
+
+        if (editingWishId) {
+            const result = await supabaseClient
+                .from("wishes")
+                .update(wishData)
+                .eq("id", editingWishId)
+                .eq("wishlist_id", wishlist.id);
+
+            saveError = result.error;
+
+        } else {
+            const result = await supabaseClient
+                .from("wishes")
+                .insert({
+                    ...wishData,
+                    wishlist_id: wishlist.id
+                });
+
+            saveError = result.error;
+        }
+
+        if (saveError) {
+            throw new Error(
+                "Ошибка сохранения желания: " + saveError.message
+            );
+        }
+
+        editingWishId = null;
+        wishForm.reset();
+        wishForm.hidden = true;
+
+        const loaded = await loadWishlists();
+
+        if (loaded) {
+            openWishlist(currentWishlistId);
+        } else {
+            alert(
+                "Желание сохранено, но список не удалось обновить. " +
+                "Перезагрузи страницу."
+            );
+        }
+
+    } catch (error) {
+        alert(
+            error.message ||
+            "Не удалось сохранить желание. Попробуй ещё раз."
+        );
+
+    } finally {
+        if (submitButton) {
+            submitButton.disabled = false;
+            submitButton.textContent = originalButtonText;
+        }
     }
-
-    if (error) {
-        alert("Ошибка сохранения желания: " + error.message);
-        return;
-    }
-
-    editingWishId = null;
-    wishForm.reset();
-    wishForm.hidden = true;
-
-    await loadWishlists();
-    openWishlist(currentWishlistId);
 });
 
 
@@ -599,9 +814,11 @@ wishForm.addEventListener("submit", async function(event) {
 
 async function deleteWish(id) {
     const wishlist = getCurrentWishlist();
+
     if (!wishlist) return;
 
     const confirmed = confirm("Удалить это желание?");
+
     if (!confirmed) return;
 
     const { error } = await supabaseClient
@@ -654,12 +871,19 @@ shareWishlistBtn.addEventListener("click", async function() {
 
     try {
         await navigator.clipboard.writeText(shareUrl.toString());
+
         shareWishlistBtn.textContent = "Ссылка скопирована!";
+
         setTimeout(function() {
-            shareWishlistBtn.textContent = "Скопировать ссылку на вишлист";
+            shareWishlistBtn.textContent =
+                "Скопировать ссылку на вишлист";
         }, 2500);
+
     } catch (error) {
-        window.prompt("Скопируй ссылку на вишлист:", shareUrl.toString());
+        window.prompt(
+            "Скопируй ссылку на вишлист:",
+            shareUrl.toString()
+        );
     }
 });
 
@@ -691,7 +915,11 @@ async function openSharedWishlist(shareId) {
         .maybeSingle();
 
     if (error || !data) {
-        alert("Не удалось открыть этот вишлист. Возможно, ссылка неверная или доступ закрыт.");
+        alert(
+            "Не удалось открыть этот вишлист. " +
+            "Возможно, ссылка неверная или доступ закрыт."
+        );
+
         showScreen(authScreen);
         return;
     }
@@ -700,6 +928,7 @@ async function openSharedWishlist(shareId) {
     wishlists = [data];
     currentWishlistId = data.id;
     publicWishlistMode = true;
+
     openWishlist(data.id);
 }
 
@@ -728,8 +957,10 @@ async function initApp() {
     if (data.session) {
         currentUser = data.session.user;
         publicWishlistMode = false;
+
         await loadWishlists();
         showScreen(wishlistsScreen);
+
     } else {
         showScreen(authScreen);
     }
