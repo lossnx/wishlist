@@ -72,7 +72,7 @@ let publicWishlistMode = false;
 // ОПТИМИЗАЦИЯ И ЗАГРУЗКА ФОТОГРАФИЙ
 // =====================================
 
-const IMAGE_BUCKET = "wish-images";
+const IMAGE_BUCKET = "wish_images";
 const MAX_IMAGE_SIDE = 1400;
 const IMAGE_QUALITY = 0.82;
 
