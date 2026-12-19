@@ -777,12 +777,12 @@ h1 span {
     }
 }
 /* PIXEL FONT ON MOBILE */
-@media (max-width: 760px) {
+/*@media (max-width: 760px) {
     body,
     body * {
         font-family: 'Pixelify Sans', sans-serif !important;
     }
-}
+}*/
 
 /* PIXEL RETRO TYPOGRAPHY */
 
